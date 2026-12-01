@@ -1,3 +1,4 @@
+
 /*
  * @Author: Kripendra Singh
  * @Description: This program demonstrates a Smart Player Performance Analyzer.
@@ -30,7 +31,9 @@ typedef struct ODIPlayer {
     int wickets;
     float economyRate;
     float performanceIndex;
+
     struct ODIPlayer *next;
+    struct ODIPlayer *teamRoleNext;
 } ODIPlayer;
 
 typedef struct Team {
@@ -39,11 +42,17 @@ typedef struct Team {
     int totalPlayers;
     float averageBattingStrikeRate;
     ODIPlayer *head;
+    ODIPlayer *roleHead[4];
+    int roleCount[4];
 } Team;
 
 
+typedef struct MaxHeap {
+    ODIPlayer *arr[TEAM_COUNT];
+    int size;
+} MaxHeap;
 
-int READ_INTEGER(const char *message) {
+int readInteger(const char *message) {
     int number;
     char ch;
 
@@ -60,7 +69,7 @@ int READ_INTEGER(const char *message) {
     }
 }
 
-float READ_FLOAT(const char *message) {
+float readFloat(const char *message) {
     float number;
     char ch;
 
@@ -79,7 +88,7 @@ float READ_FLOAT(const char *message) {
     }
 }
 
-PlayerRole READ_ROLE() {
+PlayerRole readRole(void) {
     int role;
     char ch;
 
@@ -99,11 +108,9 @@ PlayerRole READ_ROLE() {
     }
 }
 
-
-
 float calculatePerformanceIndex(ODIPlayer *player) {
     if (player->role == BATSMAN) {
-        return (player->battingAverage * player->strikeRate) / 100.0;
+        return (player->battingAverage * player->strikeRate) / 100.0f;
     }
 
     if (player->role == BOWLER) {
@@ -111,7 +118,7 @@ float calculatePerformanceIndex(ODIPlayer *player) {
     }
 
     if (player->role == ALL_ROUNDER) {
-        return ((player->battingAverage * player->strikeRate) / 100.0)
+        return ((player->battingAverage * player->strikeRate) / 100.0f)
                + (player->wickets * 2);
     }
 
@@ -131,8 +138,6 @@ PlayerRole getRole(const char *role) {
     return 0;
 }
 
-
-
 void initializeTeams(Team teamList[]) {
     for (int i = 0; i < TEAM_COUNT; i++) {
         teamList[i].teamId = i + 1;
@@ -140,13 +145,30 @@ void initializeTeams(Team teamList[]) {
         teamList[i].totalPlayers = 0;
         teamList[i].averageBattingStrikeRate = 0;
         teamList[i].head = NULL;
+
+        for (int j = BATSMAN; j <= ALL_ROUNDER; j++) {
+            teamList[i].roleHead[j] = NULL;
+            teamList[i].roleCount[j] = 0;
+        }
     }
 }
 
 int findTeamById(Team teamList[], int teamId) {
-    for (int i = 0; i < TEAM_COUNT; i++) {
-        if (teamList[i].teamId == teamId)
-            return i;
+    int low = 0;
+    int high = TEAM_COUNT - 1;
+
+    while (low <= high) {
+        int mid = low + (high - low) / 2;
+
+        if (teamList[mid].teamId == teamId) {
+            return mid;
+        }
+        else if (teamList[mid].teamId < teamId) {
+            low = mid + 1;
+        }
+        else {
+            high = mid - 1;
+        }
     }
 
     return -1;
@@ -161,12 +183,38 @@ int findTeamByName(Team teamList[], const char *name) {
     return -1;
 }
 
+void insertIntoTeamRoleList(Team *team, ODIPlayer *player) {
+    int role = player->role;
+    ODIPlayer **head = &team->roleHead[role];
 
+    if (*head == NULL ||
+        (*head)->performanceIndex < player->performanceIndex) {
+
+        player->teamRoleNext = *head;
+        *head = player;
+    }
+    else {
+        ODIPlayer *temp = *head;
+
+        while (temp->teamRoleNext != NULL &&
+               temp->teamRoleNext->performanceIndex >=
+               player->performanceIndex) {
+            temp = temp->teamRoleNext;
+        }
+
+        player->teamRoleNext = temp->teamRoleNext;
+        temp->teamRoleNext = player;
+    }
+
+    team->roleCount[role]++;
+}
 
 void insertPlayer(Team *team, ODIPlayer *player) {
     player->next = team->head;
     team->head = player;
     team->totalPlayers++;
+
+    insertIntoTeamRoleList(team, player);
 }
 
 void initializePlayers(Team teamList[]) {
@@ -187,6 +235,13 @@ void initializePlayers(Team teamList[]) {
         strcpy(newPlayer->name, players[i].name);
         strcpy(newPlayer->teamName, players[i].team);
         newPlayer->role = getRole(players[i].role);
+
+        if (newPlayer->role < BATSMAN ||
+            newPlayer->role > ALL_ROUNDER) {
+            free(newPlayer);
+            continue;
+        }
+
         newPlayer->totalRuns = players[i].totalRuns;
         newPlayer->battingAverage = players[i].battingAverage;
         newPlayer->strikeRate = players[i].strikeRate;
@@ -207,7 +262,8 @@ void calculateTeamAverage(Team *team) {
     ODIPlayer *temp = team->head;
 
     while (temp != NULL) {
-        if (temp->role == BATSMAN || temp->role == ALL_ROUNDER) {
+        if (temp->role == BATSMAN ||
+            temp->role == ALL_ROUNDER) {
             sum += temp->strikeRate;
             count++;
         }
@@ -234,7 +290,74 @@ void displayPlayer(ODIPlayer *player) {
            player->performanceIndex);
 }
 
+void heapifyDown(MaxHeap *heap, int index) {
+    int largest = index;
+    int left = 2 * index + 1;
+    int right = 2 * index + 2;
 
+    if (left < heap->size &&
+        heap->arr[left]->performanceIndex >
+        heap->arr[largest]->performanceIndex) {
+
+        largest = left;
+    }
+
+    if (right < heap->size &&
+        heap->arr[right]->performanceIndex >
+        heap->arr[largest]->performanceIndex) {
+
+        largest = right;
+    }
+
+    if (largest != index) {
+        ODIPlayer *temp = heap->arr[index];
+        heap->arr[index] = heap->arr[largest];
+        heap->arr[largest] = temp;
+
+        heapifyDown(heap, largest);
+    }
+}
+
+void buildMaxHeap(MaxHeap *heap) {
+    for (int i = heap->size / 2 - 1; i >= 0; i--) {
+        heapifyDown(heap, i);
+    }
+}
+
+ODIPlayer *heapPop(MaxHeap *heap) {
+    ODIPlayer *maxPlayer = heap->arr[0];
+
+    heap->arr[0] = heap->arr[heap->size - 1];
+    heap->size--;
+
+    if (heap->size > 0) {
+        heapifyDown(heap, 0);
+    }
+
+    return maxPlayer;
+}
+
+void heapPush(MaxHeap *heap, ODIPlayer *player) {
+    int index = heap->size;
+
+    heap->arr[index] = player;
+    heap->size++;
+
+    while (index > 0) {
+        int parent = (index - 1) / 2;
+
+        if (heap->arr[parent]->performanceIndex >=
+            heap->arr[index]->performanceIndex) {
+            break;
+        }
+
+        ODIPlayer *temp = heap->arr[parent];
+        heap->arr[parent] = heap->arr[index];
+        heap->arr[index] = temp;
+
+        index = parent;
+    }
+}
 
 void displayTeamPlayers(Team teamList[], int teamId) {
     int index = findTeamById(teamList, teamId);
@@ -247,7 +370,6 @@ void displayTeamPlayers(Team teamList[], int teamId) {
     ODIPlayer *temp = teamList[index].head;
 
     printf("\nPlayers of Team: %s\n", teamList[index].name);
-
     printf("ID     Name                 Team         Runs   Avg      SR       Wkts  ER       PI\n");
 
     while (temp != NULL) {
@@ -261,8 +383,6 @@ void displayTeamPlayers(Team teamList[], int teamId) {
     printf("Average Batting Strike Rate: %.2f\n",
            teamList[index].averageBattingStrikeRate);
 }
-
-
 
 void addPlayer(Team teamList[], int teamId) {
     int index = findTeamById(teamList, teamId);
@@ -284,9 +404,10 @@ void addPlayer(Team teamList[], int teamId) {
         return;
     }
 
-    newPlayer->playerId = READ_INTEGER("\nEnter Player ID: ");
+    newPlayer->playerId = readInteger("\nEnter Player ID: ");
 
-    if (newPlayer->playerId <= 0) {
+    if (newPlayer->playerId <= 0 ||
+        newPlayer->playerId >= 1000) {
         printf("Invalid Player ID.\n");
         free(newPlayer);
         return;
@@ -321,9 +442,8 @@ void addPlayer(Team teamList[], int teamId) {
         return;
     }
 
-    newPlayer->role = READ_ROLE();
-
-    newPlayer->totalRuns = READ_INTEGER("Enter Total Runs: ");
+    newPlayer->role = readRole();
+    newPlayer->totalRuns = readInteger("Enter Total Runs: ");
 
     if (newPlayer->totalRuns < 0) {
         printf("Invalid runs.\n");
@@ -331,7 +451,7 @@ void addPlayer(Team teamList[], int teamId) {
         return;
     }
 
-    newPlayer->battingAverage = READ_FLOAT("Enter Batting Average: ");
+    newPlayer->battingAverage = readFloat("Enter Batting Average: ");
 
     if (newPlayer->battingAverage < 0) {
         printf("Invalid average.\n");
@@ -339,7 +459,7 @@ void addPlayer(Team teamList[], int teamId) {
         return;
     }
 
-    newPlayer->strikeRate = READ_FLOAT("Enter Strike Rate: ");
+    newPlayer->strikeRate = readFloat("Enter Strike Rate: ");
 
     if (newPlayer->strikeRate < 0) {
         printf("Invalid strike rate.\n");
@@ -347,7 +467,7 @@ void addPlayer(Team teamList[], int teamId) {
         return;
     }
 
-    newPlayer->wickets = READ_INTEGER("Enter Wickets: ");
+    newPlayer->wickets = readInteger("Enter Wickets: ");
 
     if (newPlayer->wickets < 0) {
         printf("Invalid wickets.\n");
@@ -355,7 +475,7 @@ void addPlayer(Team teamList[], int teamId) {
         return;
     }
 
-    newPlayer->economyRate = READ_FLOAT("Enter Economy Rate: ");
+    newPlayer->economyRate = readFloat("Enter Economy Rate: ");
 
     if (newPlayer->economyRate < 0) {
         printf("Invalid economy rate.\n");
@@ -369,14 +489,13 @@ void addPlayer(Team teamList[], int teamId) {
         calculatePerformanceIndex(newPlayer);
 
     insertPlayer(&teamList[index], newPlayer);
-
     calculateTeamAverage(&teamList[index]);
 
     printf("\nPlayer added successfully!\n");
 }
 
-
-void displayTopKPlayers(Team teamList[], int teamId, PlayerRole role, int k) {
+void displayTopKPlayers(Team teamList[], int teamId,
+                        PlayerRole role, int k) {
     int index = findTeamById(teamList, teamId);
 
     if (index == -1) {
@@ -389,69 +508,28 @@ void displayTopKPlayers(Team teamList[], int teamId, PlayerRole role, int k) {
         return;
     }
 
-    int count = 0;
-
-    ODIPlayer *temp = teamList[index].head;
-
-    while (temp != NULL) {
-        if (temp->role == role)
-            count++;
-
-        temp = temp->next;
-    }
+    int count = teamList[index].roleCount[role];
 
     if (count == 0) {
         printf("No players found for this role.\n");
         return;
     }
 
-    ODIPlayer **playerArray = malloc(count * sizeof(ODIPlayer *));
-
-    if (playerArray == NULL) {
-        printf("Memory allocation failed.\n");
-        return;
-    }
-
-    temp = teamList[index].head;
-
-    int j = 0;
-
-    while (temp != NULL) {
-        if (temp->role == role) {
-            playerArray[j] = temp;
-            j++;
-        }
-
-        temp = temp->next;
-    }
-
-    for (int i = 0; i < count - 1; i++) {
-        for (int j = 0; j < count - i - 1; j++) {
-            if (playerArray[j]->performanceIndex <
-                playerArray[j + 1]->performanceIndex) {
-
-                ODIPlayer *swap = playerArray[j];
-                playerArray[j] = playerArray[j + 1];
-                playerArray[j + 1] = swap;
-            }
-        }
-    }
+    if (k > count)
+        k = count;
 
     printf("\nTop %d Players of %s\n",
            k, teamList[index].name);
 
     printf("ID     Name                 Team         Runs   Avg      SR       Wkts  ER       PI\n");
 
-    if (k > count)
-        k = count;
+    ODIPlayer *temp = teamList[index].roleHead[role];
 
     for (int i = 0; i < k; i++) {
-        displayPlayer(playerArray[i]);
+        displayPlayer(temp);
+        temp = temp->teamRoleNext;
     }
-
-    free(playerArray);
 }
-
 
 
 void displayPlayersByRole(Team teamList[], PlayerRole role) {
@@ -460,70 +538,41 @@ void displayPlayersByRole(Team teamList[], PlayerRole role) {
         return;
     }
 
-    int count = 0;
+    MaxHeap heap = {0};
+
 
     for (int i = 0; i < TEAM_COUNT; i++) {
-        ODIPlayer *temp = teamList[i].head;
+        ODIPlayer *player = teamList[i].roleHead[role];
 
-        while (temp != NULL) {
-            if (temp->role == role)
-                count++;
-
-            temp = temp->next;
+        if (player != NULL) {
+            heap.arr[heap.size] = player;
+            heap.size++;
         }
     }
 
-    if (count == 0) {
+    if (heap.size == 0) {
         printf("No players found.\n");
         return;
     }
 
-    ODIPlayer **playerArray = malloc(count * sizeof(ODIPlayer *));
-
-    if (playerArray == NULL) {
-        printf("Memory allocation failed.\n");
-        return;
-    }
-
-    int index = 0;
-
-    for (int i = 0; i < TEAM_COUNT; i++) {
-        ODIPlayer *temp = teamList[i].head;
-
-        while (temp != NULL) {
-            if (temp->role == role) {
-                playerArray[index] = temp;
-                index++;
-            }
-
-            temp = temp->next;
-        }
-    }
-
-    for (int i = 0; i < count - 1; i++) {
-        for (int j = 0; j < count - i - 1; j++) {
-            if (playerArray[j]->performanceIndex <
-                playerArray[j + 1]->performanceIndex) {
-
-                ODIPlayer *swap = playerArray[j];
-                playerArray[j] = playerArray[j + 1];
-                playerArray[j + 1] = swap;
-            }
-        }
-    }
+    buildMaxHeap(&heap);
 
     printf("\nPlayers Sorted by Performance Index\n");
-
     printf("ID     Name                 Team         Runs   Avg      SR       Wkts  ER       PI\n");
 
-    for (int i = 0; i < count; i++) {
-        displayPlayer(playerArray[i]);
+    while (heap.size > 0) {
+        ODIPlayer *maxPlayer = heapPop(&heap);
+
+        displayPlayer(maxPlayer);
+
+    
+        ODIPlayer *nextPlayer = maxPlayer->teamRoleNext;
+
+        if (nextPlayer != NULL) {
+            heapPush(&heap, nextPlayer);
+        }
     }
-
-    free(playerArray);
 }
-
-
 
 void displayTeamsByASR(Team teamList[]) {
     Team *teamArray[TEAM_COUNT];
@@ -545,7 +594,6 @@ void displayTeamsByASR(Team teamList[]) {
     }
 
     printf("\nTeams Sorted by Average Batting Strike Rate\n");
-
     printf("ID    Team Name              Avg SR      Players\n");
 
     for (int i = 0; i < TEAM_COUNT; i++) {
@@ -557,8 +605,7 @@ void displayTeamsByASR(Team teamList[]) {
     }
 }
 
-
-int menu() {
+int menu(void) {
     printf("\n========================================\n");
     printf("ICC ODI Player Performance Analyzer\n");
     printf("========================================\n");
@@ -570,12 +617,30 @@ int menu() {
     printf("5. Display All Players of a Role\n");
     printf("6. Exit\n");
 
-    return READ_INTEGER("Enter Choice: ");
+    return readInteger("Enter Choice: ");
 }
 
+void freePlayers(Team teamList[]) {
+    for (int i = 0; i < TEAM_COUNT; i++) {
+        ODIPlayer *temp = teamList[i].head;
 
+        while (temp != NULL) {
+            ODIPlayer *next = temp->next;
+            free(temp);
+            temp = next;
+        }
 
-int main() {
+        teamList[i].head = NULL;
+        teamList[i].totalPlayers = 0;
+
+        for (int j = BATSMAN; j <= ALL_ROUNDER; j++) {
+            teamList[i].roleHead[j] = NULL;
+            teamList[i].roleCount[j] = 0;
+        }
+    }
+}
+
+int main(void) {
     Team teamList[TEAM_COUNT] = {0};
 
     initializeTeams(teamList);
@@ -595,15 +660,13 @@ int main() {
 
         switch (choice) {
             case 1: {
-                int teamId = READ_INTEGER("Enter Team ID: ");
-
+                int teamId = readInteger("Enter Team ID: ");
                 addPlayer(teamList, teamId);
                 break;
             }
 
             case 2: {
-                int teamId = READ_INTEGER("Enter Team ID: ");
-
+                int teamId = readInteger("Enter Team ID: ");
                 displayTeamPlayers(teamList, teamId);
                 break;
             }
@@ -613,17 +676,15 @@ int main() {
                 break;
 
             case 4: {
-                int teamId = READ_INTEGER("Enter Team ID: ");
-                PlayerRole role = READ_ROLE();
-                int k = READ_INTEGER("Enter K: ");
-
+                int teamId = readInteger("Enter Team ID: ");
+                PlayerRole role = readRole();
+                int k = readInteger("Enter K: ");
                 displayTopKPlayers(teamList, teamId, role, k);
                 break;
             }
 
             case 5: {
-                PlayerRole role = READ_ROLE();
-
+                PlayerRole role = readRole();
                 displayPlayersByRole(teamList, role);
                 break;
             }
@@ -632,6 +693,8 @@ int main() {
                 printf("Invalid choice.\n");
         }
     }
+
+    freePlayers(teamList);
 
     return 0;
 }
