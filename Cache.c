@@ -1,4 +1,4 @@
-/*
+  /*
  * @Author: Kripendra Singh
  * @Description: This program demonstrates an LRU Cache implementation using a HashMap and a Doubly Linked List.
  */
@@ -8,6 +8,7 @@
 
 #define HASH_SIZE 1009
 #define MAX_CAPACITY 1000
+#define MAX_VALUE 100
 
 typedef struct QueueNode
 {
@@ -39,53 +40,111 @@ typedef struct LRUCache
     HashMap *map;
 } LRUCache;
 
-int readInteger(const char *message)
+int readInteger(int *number)
 {
-    int number;
-    char ch;
+    int ch;
 
-    while (1)
+    if (scanf("%d", number) != 1)
     {
-        printf("%s", message);
-
-        if (scanf("%d", &number) == 1)
-        {
-            while ((ch = getchar()) == ' ' || ch == '\t');
-
-            if (ch == '\n' || ch == EOF)
-            {
-                return number;
-            }
-        }
-        else
-        {
-            while ((ch = getchar()) != '\n' && ch != EOF);
-        }
-
-        printf("Invalid input. Enter a valid integer.\n");
-
-        if (ch == EOF)
-        {
-            return 0;
-        }
+        while ((ch = getchar()) != '\n' && ch != EOF);
+        return 0;
     }
+
+    ch = getchar();
+
+    while (ch == ' ' || ch == '\t')
+    {
+        ch = getchar();
+    }
+
+    if (ch != '\n' && ch != EOF)
+    {
+        while (ch != '\n' && ch != EOF)
+        {
+            ch = getchar();
+        }
+        return 0;
+    }
+
+    return 1;
 }
 
-int hashFunction(int key, int bucketCount)
+int readPutInput(int *key, char *value)
 {
-    return (unsigned int)key % bucketCount;
+    int ch;
+    int i = 0;
+
+    if (scanf("%d", key) != 1)
+    {
+        while ((ch = getchar()) != '\n' && ch != EOF);
+        return 0;
+    }
+
+    ch = getchar();
+
+    if (ch != ' ' && ch != '\t')
+    {
+        while (ch != '\n' && ch != EOF)
+        {
+            ch = getchar();
+        }
+        return 0;
+    }
+
+    while (ch == ' ' || ch == '\t')
+    {
+        ch = getchar();
+    }
+
+    if (ch == '\n' || ch == EOF)
+    {
+        return 0;
+    }
+
+    while (ch != ' ' && ch != '\t' && ch != '\n' && ch != EOF)
+    {
+        if (i >= MAX_VALUE - 1)
+        {
+            while (ch != '\n' && ch != EOF)
+            {
+                ch = getchar();
+            }
+            return 0;
+        }
+
+        value[i++] = (char)ch;
+        ch = getchar();
+    }
+
+    value[i] = '\0';
+
+    while (ch == ' ' || ch == '\t')
+    {
+        ch = getchar();
+    }
+
+    if (ch != '\n' && ch != EOF)
+    {
+        while (ch != '\n' && ch != EOF)
+        {
+            ch = getchar();
+        }
+        return 0;
+    }
+
+    return 1;
 }
 
 HashMap *createHashMap(int bucketCount)
 {
-    HashMap *map = malloc(sizeof(HashMap));
+    HashMap *map = (HashMap *)malloc(sizeof(HashMap));
 
     if (map == NULL)
     {
         return NULL;
     }
 
-    map->buckets = calloc(bucketCount, sizeof(HashNode *));
+    map->buckets = (HashNode **)calloc(bucketCount, sizeof(HashNode *));
 
     if (map->buckets == NULL)
     {
@@ -98,17 +157,28 @@ HashMap *createHashMap(int bucketCount)
     return map;
 }
 
-QueueNode *searchHashMap(HashMap *map, int key)
+int hashFunction(int key, int bucketCount)
+{
+    int index = key % bucketCount;
+
+    if (index < 0)
+    {
+        index += bucketCount;
+    }
+
+    return index;
+}
+
+HashNode *searchHashMap(HashMap *map, int key)
 {
     int index = hashFunction(key, map->bucketCount);
-
     HashNode *current = map->buckets[index];
 
     while (current != NULL)
     {
         if (current->key == key)
         {
-            return current->queueNode;
+            return current;
         }
 
         current = current->next;
@@ -121,20 +191,7 @@ int insertHashMap(HashMap *map, int key, QueueNode *queueNode)
 {
     int index = hashFunction(key, map->bucketCount);
 
-    HashNode *current = map->buckets[index];
-
-    while (current != NULL)
-    {
-        if (current->key == key)
-        {
-            current->queueNode = queueNode;
-            return 1;
-        }
-
-        current = current->next;
-    }
-
-    HashNode *newNode = malloc(sizeof(HashNode));
+    HashNode *newNode = (HashNode *)malloc(sizeof(HashNode));
 
     if (newNode == NULL)
     {
@@ -143,8 +200,8 @@ int insertHashMap(HashMap *map, int key, QueueNode *queueNode)
 
     newNode->key = key;
     newNode->queueNode = queueNode;
-
     newNode->next = map->buckets[index];
+
     map->buckets[index] = newNode;
 
     return 1;
@@ -179,39 +236,16 @@ void deleteHashMap(HashMap *map, int key)
     }
 }
 
-void destroyHashMap(HashMap *map)
-{
-    if (map == NULL)
-    {
-        return;
-    }
-
-    for (int i = 0; i < map->bucketCount; i++)
-    {
-        HashNode *current = map->buckets[i];
-
-        while (current != NULL)
-        {
-            HashNode *temp = current;
-            current = current->next;
-            free(temp);
-        }
-    }
-
-    free(map->buckets);
-    free(map);
-}
-
 QueueNode *createQueueNode(int key, const char *value)
 {
-    QueueNode *newNode = malloc(sizeof(QueueNode));
+    QueueNode *newNode = (QueueNode *)malloc(sizeof(QueueNode));
 
     if (newNode == NULL)
     {
         return NULL;
     }
 
-    newNode->value = malloc(strlen(value) + 1);
+    newNode->value = (char *)malloc(strlen(value) + 1);
 
     if (newNode->value == NULL)
     {
@@ -282,17 +316,22 @@ void moveToHead(LRUCache *cache, QueueNode *node)
 
 LRUCache *createCache(int capacity)
 {
-    if (capacity < 1 || capacity > MAX_CAPACITY)
+    if (capacity <= 0 || capacity > MAX_CAPACITY)
     {
         return NULL;
     }
 
-    LRUCache *cache = malloc(sizeof(LRUCache));
+    LRUCache *cache = (LRUCache *)malloc(sizeof(LRUCache));
 
     if (cache == NULL)
     {
         return NULL;
     }
+
+    cache->capacity = capacity;
+    cache->size = 0;
+    cache->head = NULL;
+    cache->tail = NULL;
 
     cache->map = createHashMap(HASH_SIZE);
 
@@ -302,39 +341,23 @@ LRUCache *createCache(int capacity)
         return NULL;
     }
 
-    cache->capacity = capacity;
-    cache->size = 0;
-    cache->head = NULL;
-    cache->tail = NULL;
-
     return cache;
 }
 
-char *get(LRUCache *cache, int key)
+void put(LRUCache *cache, int key, const char *value)
 {
-    QueueNode *node = searchHashMap(cache->map, key);
+    HashNode *hashNode = searchHashMap(cache->map, key);
 
-    if (node == NULL)
+    if (hashNode != NULL)
     {
-        return NULL;
-    }
+        QueueNode *node = hashNode->queueNode;
 
-    moveToHead(cache, node);
-
-    return node->value;
-}
-
-int put(LRUCache *cache, int key, const char *value)
-{
-    QueueNode *node = searchHashMap(cache->map, key);
-
-    if (node != NULL)
-    {
-        char *newValue = malloc(strlen(value) + 1);
+        char *newValue = (char *)malloc(strlen(value) + 1);
 
         if (newValue == NULL)
         {
-            return 0;
+            printf("Memory allocation failed\n");
+            return;
         }
 
         strcpy(newValue, value);
@@ -344,21 +367,24 @@ int put(LRUCache *cache, int key, const char *value)
 
         moveToHead(cache, node);
 
-        return 1;
+        printf("Value updated successfully\n");
+        return;
     }
 
     QueueNode *newNode = createQueueNode(key, value);
 
     if (newNode == NULL)
     {
-        return 0;
+        printf("Memory allocation failed\n");
+        return;
     }
 
     if (!insertHashMap(cache->map, key, newNode))
     {
         free(newNode->value);
         free(newNode);
-        return 0;
+        printf("Memory allocation failed\n");
+        return;
     }
 
     insertAtHead(cache, newNode);
@@ -377,7 +403,39 @@ int put(LRUCache *cache, int key, const char *value)
         cache->size--;
     }
 
-    return 1;
+    printf("Value inserted successfully\n");
+}
+
+void get(LRUCache *cache, int key)
+{
+    HashNode *hashNode = searchHashMap(cache->map, key);
+
+    if (hashNode == NULL)
+    {
+        printf("Key not found\n");
+        return;
+    }
+
+    QueueNode *node = hashNode->queueNode;
+
+    printf("Value: %s\n", node->value);
+
+    moveToHead(cache, node);
+}
+
+void displayCache(LRUCache *cache)
+{
+    QueueNode *current = cache->head;
+
+    printf("Cache (Most Recent to Least Recent): ");
+
+    while (current != NULL)
+    {
+        printf("[%d: %s] ", current->key, current->value);
+        current = current->next;
+    }
+
+    printf("\n");
 }
 
 void destroyCache(LRUCache *cache)
@@ -398,27 +456,45 @@ void destroyCache(LRUCache *cache)
         free(temp);
     }
 
-    destroyHashMap(cache->map);
+    for (int i = 0; i < cache->map->bucketCount; i++)
+    {
+        HashNode *currentHash = cache->map->buckets[i];
+
+        while (currentHash != NULL)
+        {
+            HashNode *temp = currentHash;
+            currentHash = currentHash->next;
+            free(temp);
+        }
+    }
+
+    free(cache->map->buckets);
+    free(cache->map);
     free(cache);
 }
 
+
 int main()
 {
-    int capacity;
-    char command[20];
-    int key;
-    char value[100];
-
     LRUCache *cache = NULL;
+    char command[20];
 
     while (scanf("%19s", command) == 1)
     {
         if (strcmp(command, "createCache") == 0)
         {
-            if (scanf("%d", &capacity) != 1)
+            int capacity;
+
+            if (!readInteger(&capacity))
             {
-                printf("Invalid capacity\n");
-                break;
+                printf("Invalid capacity input\n");
+                continue;
+            }
+
+            if (capacity <= 0 || capacity > MAX_CAPACITY)
+            {
+                printf("Capacity must be between 1 and %d\n", MAX_CAPACITY);
+                continue;
             }
 
             LRUCache *newCache = createCache(capacity);
@@ -435,27 +511,47 @@ int main()
             }
 
             cache = newCache;
+
+            printf("Cache created successfully\n");
         }
         else if (strcmp(command, "put") == 0)
         {
+            int key;
+            char value[MAX_VALUE];
+
             if (cache == NULL)
             {
                 printf("Create cache first\n");
                 continue;
             }
 
-            if (scanf("%d %99s", &key, value) != 2)
+            if (!readPutInput(&key, value))
             {
-                printf("Invalid input\n");
-                break;
+                printf("Invalid put input\n");
+                continue;
             }
 
-            if (!put(cache, key, value))
-            {
-                printf("Insertion failed\n");
-            }
+            put(cache, key, value);
         }
         else if (strcmp(command, "get") == 0)
+        {
+            int key;
+
+            if (cache == NULL)
+            {
+                printf("Create cache first\n");
+                continue;
+            }
+
+            if (!readInteger(&key))
+            {
+                printf("Invalid get input\n");
+                continue;
+            }
+
+            get(cache, key);
+        }
+        else if (strcmp(command, "display") == 0)
         {
             if (cache == NULL)
             {
@@ -463,22 +559,7 @@ int main()
                 continue;
             }
 
-            if (scanf("%d", &key) != 1)
-            {
-                printf("Invalid input\n");
-                break;
-            }
-
-            char *result = get(cache, key);
-
-            if (result != NULL)
-            {
-                printf("%s\n", result);
-            }
-            else
-            {
-                printf("NULL\n");
-            }
+            displayCache(cache);
         }
         else if (strcmp(command, "exit") == 0)
         {
